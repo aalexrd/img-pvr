@@ -191,21 +191,61 @@ VkResult pvr_srv_set_timeline_sw_only(int sw_timeline_fd)
    return VK_SUCCESS;
 }
 
+struct ddk111_sw_sync_create_fence_data {
+   char name[32];
+   int32_t fence;
+   uint32_t pad;
+   uint64_t sync_pt_idx;
+};
+
+struct ddk111_sw_timeline_advance_data {
+   uint64_t sync_pt_idx;
+};
+
+#define DDK111_SW_SYNC_IOC_CREATE_FENCE \
+   _IOWR('W', 0, struct ddk111_sw_sync_create_fence_data)
+#define DDK111_SW_SYNC_IOC_INC \
+   _IOR('W', 1, struct ddk111_sw_timeline_advance_data)
+
 VkResult pvr_srv_create_sw_fence(int sw_timeline_fd,
                                  int *new_fence_fd,
                                  uint64_t *sync_pt_idx)
 {
-   return vk_errorf(NULL,
-                    VK_ERROR_FEATURE_NOT_PRESENT,
-                    "services 1.11 has no software fences");
+   struct ddk111_sw_sync_create_fence_data data = {
+      .name = "pvr_sw_fence",
+      .fence = -1,
+   };
+
+   if (ioctl(sw_timeline_fd, DDK111_SW_SYNC_IOC_CREATE_FENCE, &data) < 0) {
+      return vk_errorf(NULL,
+                       VK_ERROR_OUT_OF_HOST_MEMORY,
+                       "PVR_SW_SYNC_IOC_CREATE_FENCE failed, Errno: %s",
+                       strerror(errno));
+   }
+
+   *new_fence_fd = data.fence;
+   if (sync_pt_idx)
+      *sync_pt_idx = data.sync_pt_idx;
+
+   return VK_SUCCESS;
 }
 
 VkResult pvr_srv_sw_sync_timeline_increment(int sw_timeline_fd,
                                             uint64_t *sync_pt_idx)
 {
-   return vk_errorf(NULL,
-                    VK_ERROR_FEATURE_NOT_PRESENT,
-                    "services 1.11 has no software fences");
+   struct ddk111_sw_timeline_advance_data data = { 0 };
+
+   if (ioctl(sw_timeline_fd, DDK111_SW_SYNC_IOC_INC, &data) < 0) {
+      return vk_errorf(NULL,
+                       VK_ERROR_OUT_OF_HOST_MEMORY,
+                       "PVR_SW_SYNC_IOC_INC failed, Errno: %s",
+                       strerror(errno));
+   }
+
+   if (sync_pt_idx)
+      *sync_pt_idx = data.sync_pt_idx;
+
+   return VK_SUCCESS;
 }
 
 VkResult pvr_srv_connection_create(int fd, uint64_t *const bvnc_out)

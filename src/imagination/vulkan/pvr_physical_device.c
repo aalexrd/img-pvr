@@ -216,7 +216,7 @@ static void pvr_physical_device_get_supported_extensions(
       .EXT_extended_dynamic_state3 = true,
       .EXT_external_memory_dma_buf = true,
       .EXT_host_query_reset = true,
-      .EXT_image_2d_view_of_3d = true,
+      .EXT_image_2d_view_of_3d = false,
       .EXT_image_sliced_view_of_3d = true,
       .EXT_index_type_uint8 = true,
       .EXT_inline_uniform_block = true,
@@ -477,8 +477,8 @@ static void pvr_physical_device_get_supported_features(
       .descriptorBindingInlineUniformBlockUpdateAfterBind = true,
 
       /* VK_EXT_image_2d_view_of_3d */
-      .image2DViewOf3D = true,
-      .sampler2DViewOf3D = true,
+      .image2DViewOf3D = false,
+      .sampler2DViewOf3D = false,
 
       /* VK_EXT_image_sliced_view_of_3d */
       .imageSlicedViewOf3D = true,

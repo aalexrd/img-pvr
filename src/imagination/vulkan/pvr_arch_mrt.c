@@ -646,7 +646,78 @@ pvr_arch_load_op_shader_generate(struct pvr_device *device,
    const struct pvr_device_info *dev_info = &device->pdevice->dev_info;
    const uint32_t cache_line_size = pvr_get_slc_cache_line_size(dev_info);
 
-   pco_shader *loadop = pvr_uscgen_loadop(device->pdevice->pco_ctx, load_op);
+   struct pvr_loadop_cache_entry {
+      pco_ctx *ctx;
+      pco_shader *shader;
+      uint16_t rt_clear_mask;
+      uint16_t rt_load_mask;
+      uint16_t rt_2d_view_3d_mask;
+      uint16_t unresolved_msaa_mask;
+      int32_t depth_clear_to_reg;
+      uint32_t num_render_targets;
+      struct usc_mrt_resource mrt_resources[PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS];
+      uint32_t const_shareds_count;
+      uint32_t shareds_count;
+      uint32_t num_tile_buffers;
+      VkFormat dest_vk_format[PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS];
+   };
+   static _Thread_local struct pvr_loadop_cache_entry loadop_cache[16];
+   static _Thread_local uint32_t loadop_cache_next;
+
+   const struct usc_mrt_setup *mrt_setup = load_op->clears_loads_state.mrt_setup;
+   const bool can_cache =
+      mrt_setup && mrt_setup->num_render_targets <= PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS;
+
+   pco_shader *loadop = NULL;
+   if (can_cache) {
+      for (uint32_t i = 0; i < ARRAY_SIZE(loadop_cache); i++) {
+         const struct pvr_loadop_cache_entry *e = &loadop_cache[i];
+         if (e->shader && e->ctx == device->pdevice->pco_ctx &&
+             e->rt_clear_mask == load_op->clears_loads_state.rt_clear_mask &&
+             e->rt_load_mask == load_op->clears_loads_state.rt_load_mask &&
+             e->rt_2d_view_3d_mask == load_op->clears_loads_state.rt_2d_view_3d_mask &&
+             e->unresolved_msaa_mask == load_op->clears_loads_state.unresolved_msaa_mask &&
+             e->depth_clear_to_reg == load_op->clears_loads_state.depth_clear_to_reg &&
+             e->num_render_targets == mrt_setup->num_render_targets &&
+             memcmp(e->mrt_resources,
+                    mrt_setup->mrt_resources,
+                    mrt_setup->num_render_targets * sizeof(struct usc_mrt_resource)) == 0 &&
+             memcmp(e->dest_vk_format, load_op->clears_loads_state.dest_vk_format,
+                    sizeof(e->dest_vk_format)) == 0) {
+            loadop = e->shader;
+            load_op->const_shareds_count = e->const_shareds_count;
+            load_op->shareds_count = e->shareds_count;
+            load_op->num_tile_buffers = e->num_tile_buffers;
+            break;
+         }
+      }
+   }
+
+   if (!loadop) {
+      loadop = pvr_uscgen_loadop(device->pdevice->pco_ctx, load_op);
+      if (can_cache) {
+         struct pvr_loadop_cache_entry *e =
+            &loadop_cache[loadop_cache_next++ % ARRAY_SIZE(loadop_cache)];
+         if (e->shader)
+            ralloc_free(e->shader);
+         e->ctx = device->pdevice->pco_ctx;
+         e->shader = loadop;
+         e->rt_clear_mask = load_op->clears_loads_state.rt_clear_mask;
+         e->rt_load_mask = load_op->clears_loads_state.rt_load_mask;
+         e->rt_2d_view_3d_mask = load_op->clears_loads_state.rt_2d_view_3d_mask;
+         e->unresolved_msaa_mask = load_op->clears_loads_state.unresolved_msaa_mask;
+         e->depth_clear_to_reg = load_op->clears_loads_state.depth_clear_to_reg;
+         e->num_render_targets = mrt_setup->num_render_targets;
+         memcpy(e->mrt_resources,
+                mrt_setup->mrt_resources,
+                mrt_setup->num_render_targets * sizeof(struct usc_mrt_resource));
+         e->const_shareds_count = load_op->const_shareds_count;
+         e->shareds_count = load_op->shareds_count;
+         e->num_tile_buffers = load_op->num_tile_buffers;
+         memcpy(e->dest_vk_format, load_op->clears_loads_state.dest_vk_format,
+                sizeof(e->dest_vk_format));
+      }
+   }
 
    VkResult result = pvr_gpu_upload_usc(device,
                                         pco_shader_binary_data(loadop),
@@ -655,7 +726,8 @@ pvr_arch_load_op_shader_generate(struct pvr_device *device,
                                         &load_op->usc_frag_prog_bo);
 
    if (result != VK_SUCCESS) {
-      ralloc_free(loadop);
+      if (!can_cache)
+         ralloc_free(loadop);
       return result;
    }
 
@@ -671,7 +743,6 @@ pvr_arch_load_op_shader_generate(struct pvr_device *device,
                                                  msaa);
 
    load_op->temps_count = pco_shader_data(loadop)->common.temps;
-   ralloc_free(loadop);
 
    if (result != VK_SUCCESS)
       goto err_free_usc_frag_prog_bo;
@@ -689,6 +760,9 @@ pvr_arch_load_op_shader_generate(struct pvr_device *device,
    if (result != VK_SUCCESS)
       goto err_free_pds_frag_prog;
 
+   if (!can_cache)
+      ralloc_free(loadop);
+
    return VK_SUCCESS;
 
 err_free_pds_frag_prog:
@@ -696,6 +770,9 @@ err_free_pds_frag_prog:
 
 err_free_usc_frag_prog_bo:
    pvr_bo_suballoc_free(load_op->usc_frag_prog_bo);
+
+   if (!can_cache)
+      ralloc_free(loadop);
 
    return result;
 }

@@ -470,7 +470,7 @@ static void pvr_get_drm_format_modifier_properties_list(
     * they differ.
     */
    VkDrmFormatModifierPropertiesListEXT *p = (void *)ext;
-   const VkFormatFeatureFlags2 linear_features =
+   VkFormatFeatureFlags2 linear_features =
       pvr_get_image_format_features2(pdevice, vk_format, VK_IMAGE_TILING_LINEAR);
 
    /* We support LINEAR only yet */
@@ -478,6 +478,10 @@ static void pvr_get_drm_format_modifier_properties_list(
       p->drmFormatModifierCount = 0;
       return;
    }
+
+   /* DRM format modifiers are 2D images, so 2D linear filtering applies. */
+   if (linear_features & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_2D_BIT_IMG)
+      linear_features |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 
    switch (ext->sType) {
    case VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT: {

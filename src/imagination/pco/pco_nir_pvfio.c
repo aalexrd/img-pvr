@@ -553,6 +553,10 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
 
    nir_def *undef = nir_undef(b, 1, 32);
 
+   /* Helper lanes are created for derivative operations even when the shader
+    * contains no explicit discard. They must still be rejected before their
+    * color outputs reach the framebuffer (notably for clipped rounded rects).
+    */
    nir_def *discard_cond = nir_is_helper_invocation(b, 1);
 
    /* Drop depth writes and discard cond if early fragment tests. */

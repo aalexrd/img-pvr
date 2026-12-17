@@ -43,7 +43,7 @@ struct pvr_queue;
 struct pvr_render_target;
 struct pvr_rt_cache_entry;
 
-#define PVR_RT_CACHE_SIZE 8U
+#define PVR_RT_CACHE_SIZE 32U
 
 struct pvr_compute_query_shader {
    struct pvr_suballoc_bo *usc_bo;

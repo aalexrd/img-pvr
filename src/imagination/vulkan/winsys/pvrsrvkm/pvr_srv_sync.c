@@ -233,11 +233,11 @@ static VkResult pvr_srv_sync_export_sync_file(struct vk_device *device,
    struct pvr_srv_sync *srv_sync = to_srv_sync(sync);
    int fd;
 
-   /* XCLIPSE: DDK 1.11 cannot make software fences; a signaled sync with no fence exports as
-    * -1, which every sync file consumer treats as already signaled. */
    if (srv_sync->fd < 0) {
-      *sync_file = -1;
-      return VK_SUCCESS;
+      struct pvr_device *pvr_device = container_of(device, struct pvr_device, vk);
+      VkResult result = pvr_srv_sync_get_presignaled_sync(pvr_device, &srv_sync);
+      if (result != VK_SUCCESS)
+         return result;
    }
 
    fd = os_dupfd_cloexec(srv_sync->fd);
